@@ -1,30 +1,30 @@
 class River < Formula
   desc "Agent-first CLI for the River Console control plane"
   homepage "https://github.com/riverai-org/river-cli"
-  version "0.1.0"
+  version "0.1.1"
   license "Apache-2.0"
 
   on_macos do
     on_arm do
-      url "https://github.com/riverai-org/river-cli/releases/download/v0.1.0/river-v0.1.0-aarch64-apple-darwin.tar.gz"
-      sha256 "4c704ca6ea44e4ea5d374038b9e49b50f5c25c06dfd338c959546a1d0a2fb581"
+      url "https://github.com/riverai-org/river-cli/releases/download/v0.1.1/river-v0.1.1-aarch64-apple-darwin.tar.gz"
+      sha256 "83c0220bf4be255b7f322da775684eb3d580d6a15325d583e41f021fb2196a67"
     end
 
     on_intel do
-      url "https://github.com/riverai-org/river-cli/releases/download/v0.1.0/river-v0.1.0-x86_64-apple-darwin.tar.gz"
-      sha256 "aebc7d9edde965a6f6e3d4f91ea192802bb6af8f6fa39b3b4d7b93198a81ed33"
+      url "https://github.com/riverai-org/river-cli/releases/download/v0.1.1/river-v0.1.1-x86_64-apple-darwin.tar.gz"
+      sha256 "caa652eab02f39233cea2468cfecfc9165efc7b736cc685656bb03ff0ae9bf87"
     end
   end
 
   on_linux do
     on_arm do
-      url "https://github.com/riverai-org/river-cli/releases/download/v0.1.0/river-v0.1.0-aarch64-unknown-linux-gnu.tar.gz"
-      sha256 "6a9cd08f222d26a4917a229cf779021c807378d25007e62c9ed160958fb5fb5d"
+      url "https://github.com/riverai-org/river-cli/releases/download/v0.1.1/river-v0.1.1-aarch64-unknown-linux-gnu.tar.gz"
+      sha256 "8ff0fab454ea780943cd8e9faffbb3d09df1d4cf4de294a393a3139a9d399be0"
     end
 
     on_intel do
-      url "https://github.com/riverai-org/river-cli/releases/download/v0.1.0/river-v0.1.0-x86_64-unknown-linux-gnu.tar.gz"
-      sha256 "e46f75cef4905302b184f57a263dc9a4e71fe62d24ad60999dddbe680296c341"
+      url "https://github.com/riverai-org/river-cli/releases/download/v0.1.1/river-v0.1.1-x86_64-unknown-linux-gnu.tar.gz"
+      sha256 "e7c3f411822759d919f4efc0f9e25057f35bc8636871afdcf93952c25b0d2000"
     end
   end
 
