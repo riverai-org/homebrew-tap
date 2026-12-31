@@ -25,6 +25,7 @@ jobs:
     timeout-minutes: 30
     env:
       HOMEBREW_NO_ANALYTICS: 1
+      HOMEBREW_NO_SUDO: 1 # Nobody should need an admin password for this.
       SHOTS: ${{ github.workspace }}/screenshots
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -49,7 +50,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           brew style riverai-org/tap
-          brew audit --cask --strict --online --signing riverai-org/tap/river-pilot
+          brew audit --cask --strict --online riverai-org/tap/river-pilot
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: ${{ !cancelled() }}

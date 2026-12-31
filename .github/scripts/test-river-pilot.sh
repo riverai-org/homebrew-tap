@@ -28,16 +28,17 @@ loaded() { launchctl list | grep -qF "$1"; }
 cli() { "$app/Contents/MacOS/river-pilot" daemon cli "$@"; }
 kept() { cli thread list | tee /dev/stderr | grep -qF "Kept thread"; }
 
-open_app() { # name of the screenshot
-  open "$app" &
+open_app() { # name of the screenshot, command that opens it
+  local name=$1; shift
+  "$@" &
   sleep 10
-  shot "$1-asked"
+  shot "$name-asked"
   # macOS asks once whether to open an app from the internet.
   osascript -e 'tell application "System Events" to tell process "CoreServicesUIAgent" to click button "Open" of window 1' || echo "no question to answer"
   until_true 90 loaded ai.river.pilot.daemon || { agents; fail "the background service did not start"; }
   until_true 120 loaded ai.river.pilot.installer || { agents; fail "the update job was not scheduled"; }
   sleep 5
-  shot "$1-open"
+  shot "$name-open"
   agents
   pgrep -fl 'River Pilot.app' || true
   pgrep -f AppTranslocation && fail "macOS runs the app from a temporary read-only copy, so it can't update"
@@ -61,7 +62,7 @@ spctl --assess --type execute -vv "$app"
 command -v river-pilot
 
 step "Open it for the first time"
-open_app 1-first
+open_app 1-first open "$app"
 cli thread new "Hello" --title "Kept thread" --cwd "$HOME" || true
 until_true 30 kept || fail "could not make a thread"
 
@@ -75,15 +76,15 @@ if [ "$start" = previous ]; then
   echo "$first updated itself to $second"
   [ "$first" != "$second" ] || fail "it did not update"
   brew update --quiet
-  brew upgrade
+  brew upgrade --cask
   [ "$(version)" = "$second" ] || fail "brew upgrade changed the app"
-  open_app 2-updated
+  open_app 2-updated open "$app"
 fi
 
 step "Uninstall while it is open"
 ls -la "$data"
+(sleep 6; shot 3-uninstalling) &
 brew uninstall river-pilot
-shot 3-uninstalled
 sleep 75
 agents
 pgrep -fl 'River Pilot.app' && fail "still running"
@@ -98,6 +99,13 @@ ls -la "$data"
 
 step "Install again"
 brew install "$cask"
-open_app 4-again
+open_app 4-again river-pilot "$HOME"
 until_true 30 kept || fail "the thread from before is gone"
+
+step "Leave an app installed by hand alone"
+cp -R "$app" "$RUNNER_TEMP/River Pilot.app"
+brew uninstall river-pilot
+mv "$RUNNER_TEMP/River Pilot.app" "$app"
+brew install "$cask" && fail "Homebrew took over an app it did not install"
+codesign --verify --deep --strict "$app"
 echo "All steps passed"
