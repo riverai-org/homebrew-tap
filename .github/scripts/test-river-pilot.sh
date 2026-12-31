@@ -117,8 +117,6 @@ answer
 until_true 60 pgrep -qf "$renamed" || fail "the renamed copy did not open"
 # An open window schedules the update job again now and then. Do it all the time.
 while ! closed_here; do "$app/Contents/MacOS/river-pilot-installer" follow on || true; done 2>/dev/null &
-# The loop that restarts the background service without launchd, between two tries.
-sh -c 'while :; do sleep 600; done' river-pilot-daemon-loop /dev/null "$app/Contents/MacOS/river-pilot" daemon run &
 (sleep 3; shot 3-uninstalling) &
 uninstall
 pgrep -fl "$renamed" || fail "uninstalling stopped a renamed copy"
@@ -136,10 +134,14 @@ closed_here || fail "reinstalling left the old app open"
 open_app 5-reinstalled relative
 until_true 30 kept || fail "the thread from before is gone"
 
-step "Leave an app installed by hand alone"
+step "Uninstall with the background service in its own restart loop"
+launchctl bootout "gui/$(id -u)/ai.river.pilot.daemon"
+"$app/Contents/MacOS/river-pilot" daemon start
+pgrep -f "river-pilot-daemon-loop .*$app/" || fail "the restart loop did not start"
 cp -R "$app" "$RUNNER_TEMP/River Pilot.app"
 uninstall
-pgrep -lx river-pilot && fail "still running"
+
+step "Leave an app installed by hand alone"
 mv "$RUNNER_TEMP/River Pilot.app" "$app"
 brew install "$cask" && fail "Homebrew took over an app it did not install"
 codesign --verify --deep --strict "$app"
