@@ -37,7 +37,7 @@ cask "river-pilot" do
         list=$(ps -xww -o pid=,comm=) || fail "Can't list processes."
         pids=$(
           echo "$list" | while read -r pid program; do
-            case "$program" in "$programs"/* | "$helper") echo "$pid" ;; esac
+            case "$program" in ("$programs"/* | "$helper") echo "$pid" ;; esac
           done
           # Started by a relative path, or the loop that restarts the background service.
           /usr/sbin/lsof -t -a -d txt "$programs/river-pilot" "$programs/river-pilot-installer" "$helper" 2>/dev/null
