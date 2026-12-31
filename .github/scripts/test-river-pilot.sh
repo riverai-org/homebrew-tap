@@ -102,6 +102,7 @@ if [ "$start" = previous ]; then
   [ "$first" != "$second" ] || fail "it did not update"
   open_app 2-updated open "$app"
   pid=$(service)
+  brew list --cask | grep -vx river-pilot | xargs brew pin --cask # GitHub's own apps
   brew upgrade --cask
   [ "$(version)" = "$second" ] || fail "brew upgrade changed the app"
   [ "$(service)" = "$pid" ] || fail "brew upgrade restarted the background service"
