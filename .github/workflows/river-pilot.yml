@@ -1,0 +1,67 @@
+name: River Pilot cask
+
+on:
+  pull_request:
+    paths: [Casks/river-pilot.rb, .github/workflows/river-pilot.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    name: Install, open, update, uninstall (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      HOMEBREW_NO_ANALYTICS: 1
+      HOMEBREW_NO_INSTALL_CLEANUP: 1
+      APP: /Applications/River Pilot.app
+      DATA: /Users/runner/.local/share/river-pilot
+      SHOTS: ${{ github.workspace }}/screenshots
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Facts about this Mac
+        run: |
+          sw_vers; uname -m; spctl --status || true; csrutil status || true
+          ls -d "$APP" ~/.local/share/river-pilot ~/.config/river-pilot 2>&1 || true
+          brew update --quiet; brew --version
+
+      - name: Use this pull request's tap
+        run: |
+          git checkout -q -B main
+          brew tap riverai-org/tap "$GITHUB_WORKSPACE"
+          brew style riverai-org/tap
+
+      - name: Install
+        run: |
+          brew install riverai-org/tap/river-pilot
+          brew audit --cask --strict --online --signing riverai-org/tap/river-pilot
+          codesign --verify --deep --strict "$APP"
+          xcrun stapler validate "$APP"
+          spctl --assess --type execute -vv "$APP" || true
+          xattr -p com.apple.quarantine "$APP"
+          plutil -extract RiverPilotVersion raw -o - "$APP/Contents/Info.plist"
+          command -v river-pilot
+
+      - name: Open it for the first time
+        run: |
+          mkdir -p "$SHOTS"
+          open "$APP" & sleep 20
+          screencapture -x "$SHOTS/1-first-open.png" || true
+          ps -axo pid,ppid,command | grep '[R]iver Pilot' || true
+          launchctl list | grep ai.river.pilot || true
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: screenshots-${{ matrix.os }}
+          path: ${{ env.SHOTS }}
+          if-no-files-found: ignore
