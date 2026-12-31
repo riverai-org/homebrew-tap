@@ -1,0 +1,62 @@
+name: River Pilot cask
+
+on:
+  pull_request:
+    paths:
+      - Casks/river-pilot.rb
+      - .github/scripts/test-river-pilot.sh
+      - .github/workflows/river-pilot.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: From the ${{ matrix.start }} release on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15, start: newest }
+          - { os: macos-26, start: newest }
+          - { os: macos-26, start: previous }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      HOMEBREW_NO_ANALYTICS: 1
+      HOMEBREW_NO_SUDO: 1 # Nobody should need an admin password for this.
+      SHOTS: ${{ github.workspace }}/screenshots
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Use this version of the tap
+        run: |
+          sw_vers
+          spctl --status
+          git checkout -q -B main
+          brew update --quiet
+          brew --version
+          brew tap riverai-org/tap "$GITHUB_WORKSPACE"
+
+      - name: Install, open, update, uninstall, install again
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/test-river-pilot.sh ${{ matrix.start }}
+
+      - name: Homebrew's own checks
+        if: ${{ !cancelled() }}
+        env:
+          HOMEBREW_GITHUB_API_TOKEN: ${{ github.token }}
+        run: |
+          brew style riverai-org/tap
+          brew audit --cask --strict --online riverai-org/tap/river-pilot
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: ${{ !cancelled() }}
+        with:
+          name: screenshots-${{ matrix.os }}-${{ matrix.start }}
+          path: ${{ env.SHOTS }}
+          if-no-files-found: ignore
