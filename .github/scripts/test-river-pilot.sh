@@ -35,6 +35,7 @@ answer() { # macOS asks once whether to open an app from the internet.
   osascript -e 'tell application "System Events" to tell process "CoreServicesUIAgent" to click button "Open" of window 1' || echo "no question to answer"
 }
 closed_here() { ! pgrep -qf "^$app/Contents/MacOS/river-pilot( /|\$)"; }
+relative() { (cd "$app/Contents/MacOS" && exec ./river-pilot); }
 uninstall() {
   brew uninstall river-pilot
   sleep 75 # Longer than an open window waits before it schedules the update job.
@@ -116,6 +117,8 @@ answer
 until_true 60 pgrep -qf "$renamed" || fail "the renamed copy did not open"
 # An open window schedules the update job again now and then. Do it all the time.
 while ! closed_here; do "$app/Contents/MacOS/river-pilot-installer" follow on || true; done 2>/dev/null &
+# The loop that restarts the background service without launchd, between two tries.
+sh -c 'while :; do sleep 600; done' river-pilot-daemon-loop /dev/null "$app/Contents/MacOS/river-pilot" daemon run &
 (sleep 3; shot 3-uninstalling) &
 uninstall
 pgrep -fl "$renamed" || fail "uninstalling stopped a renamed copy"
@@ -127,9 +130,16 @@ brew install "$cask"
 open_app 4-again river-pilot "$HOME"
 until_true 30 kept || fail "the thread from before is gone"
 
+step "Reinstall while it is open"
+brew reinstall river-pilot
+closed_here || fail "reinstalling left the old app open"
+open_app 5-reinstalled relative
+until_true 30 kept || fail "the thread from before is gone"
+
 step "Leave an app installed by hand alone"
 cp -R "$app" "$RUNNER_TEMP/River Pilot.app"
 uninstall
+pgrep -lx river-pilot && fail "still running"
 mv "$RUNNER_TEMP/River Pilot.app" "$app"
 brew install "$cask" && fail "Homebrew took over an app it did not install"
 codesign --verify --deep --strict "$app"

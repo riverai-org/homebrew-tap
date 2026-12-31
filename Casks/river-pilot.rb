@@ -24,32 +24,50 @@ cask "river-pilot" do
 
   # An hourly job puts a missing app back, and an open window schedules that job
   # again every minute. So everything this copy runs stops before the job goes.
-  # A renamed copy has the same bundle ID, so processes are matched by path.
+  # A renamed copy has the same bundle ID, so processes are matched by file.
   uninstall script: {
     executable: "/bin/sh",
     args:       ["-c", <<~SH, "sh", "#{appdir}/River Pilot.app"],
-      app=$1
+      programs=$1/Contents/MacOS
       helper=$HOME/.local/bin/river-pilot-installer-ai.river.pilot
       agents=$HOME/Library/LaunchAgents/ai.river.pilot
       domain=gui/$(id -u)
-      running() {
-        for pid in $(pgrep river-pilot); do
-          case "$(ps -ww -o comm= -p "$pid")" in "$app"/* | "$helper") echo "$pid" ;; esac
-        done
+      fail() { echo "$1 River Pilot was not removed." >&2; exit 1; }
+      find_running() {
+        list=$(ps -xww -o pid=,comm=) || fail "Can't list processes."
+        pids=$(
+          echo "$list" | while read -r pid program; do
+            case "$program" in "$programs"/* | "$helper") echo "$pid" ;; esac
+          done
+          # Started by a relative path, or the loop that restarts the background service.
+          /usr/sbin/lsof -t -a -d txt "$programs/river-pilot" "$programs/river-pilot-installer" "$helper" 2>/dev/null
+          pgrep -f "river-pilot-daemon-loop .*$programs/"
+        )
       }
       stopped_within() {
         for _ in $(seq "$1"); do
-          [ -n "$(running)" ] || return 0
+          find_running
+          [ -n "$pids" ] || return 0
           sleep 1
         done
         return 1
       }
+      remove_job() {
+        launchctl bootout "$domain/ai.river.pilot.$1" 2>/dev/null
+        for _ in $(seq 25); do
+          launchctl print "$domain/ai.river.pilot.$1" >/dev/null 2>&1 || return 0
+          sleep 1
+        done
+        fail "A background job is still running."
+      }
       echo "Stopping River Pilot"
-      launchctl bootout "$domain/ai.river.pilot.daemon" 2>/dev/null
-      kill $(running) 2>/dev/null
-      stopped_within 15 || kill -9 $(running) 2>/dev/null
-      stopped_within 5 || { echo "River Pilot is still running. Quit it and try again." >&2; exit 1; }
-      launchctl bootout "$domain/ai.river.pilot.installer" 2>/dev/null
+      remove_job daemon
+      find_running
+      [ -z "$pids" ] || kill $pids 2>/dev/null
+      stopped_within 15 || kill -9 $pids 2>/dev/null
+      stopped_within 5 || fail "It is still running."
+      remove_job installer
+      remove_job daemon
       rm -f "$agents.daemon.plist" "$agents.installer.plist" "$helper"
     SH
   }
