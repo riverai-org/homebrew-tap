@@ -1,0 +1,103 @@
+#!/bin/bash
+# Installs, opens, updates and removes River Pilot with Homebrew on a throwaway
+# Mac. It ends River Pilot and removes it, so never run it on your own Mac.
+#   test-river-pilot.sh newest|previous   the release to start from
+set -euo pipefail
+
+start=$1
+app="/Applications/River Pilot.app"
+helper="$HOME/.local/bin/river-pilot-installer-ai.river.pilot"
+data="$HOME/.local/share/river-pilot"
+cask=riverai-org/tap/river-pilot
+cask_file="$(brew --repository riverai-org/tap)/Casks/river-pilot.rb"
+shots="${SHOTS:?}"
+[ "${GITHUB_ACTIONS:-}" = true ] || { echo "Only for GitHub's runners" >&2; exit 1; }
+mkdir -p "$shots"
+
+step() { printf '\n=== %s\n' "$*"; }
+fail() { shot failed; echo "FAILED: $*" >&2; exit 1; }
+shot() { screencapture -x "$shots/$1.png" || true; }
+version() { plutil -extract RiverPilotVersion raw -o - "$app/Contents/Info.plist"; }
+agents() { launchctl list | grep -F ai.river.pilot || true; }
+window() { launchctl list | awk '$3 ~ /^application\.ai\.river\.pilot\./ && $1 != "-" {print $1}'; }
+until_true() { # seconds, command...
+  local end=$((SECONDS + $1)); shift
+  until "$@"; do [ "$SECONDS" -lt "$end" ] || return 1; sleep 2; done
+}
+loaded() { launchctl list | grep -qF "$1"; }
+cli() { "$app/Contents/MacOS/river-pilot" daemon cli "$@"; }
+kept() { cli thread list | tee /dev/stderr | grep -qF "Kept thread"; }
+
+open_app() { # name of the screenshot
+  open "$app" &
+  sleep 10
+  shot "$1-asked"
+  # macOS asks once whether to open an app from the internet.
+  osascript -e 'tell application "System Events" to tell process "CoreServicesUIAgent" to click button "Open" of window 1' || echo "no question to answer"
+  until_true 90 loaded ai.river.pilot.daemon || { agents; fail "the background service did not start"; }
+  until_true 120 loaded ai.river.pilot.installer || { agents; fail "the update job was not scheduled"; }
+  sleep 5
+  shot "$1-open"
+  agents
+  pgrep -fl 'River Pilot.app' || true
+  pgrep -f AppTranslocation && fail "macOS runs the app from a temporary read-only copy, so it can't update"
+  true
+}
+
+step "Install"
+if [ "$start" = previous ]; then
+  tag=$(gh api 'repos/riverai-org/river-pilot/releases?per_page=60' \
+    --jq '[.[]|select(.prerelease|not)|.tag_name|select(startswith("river-pilot/2"))][1]')
+  echo "Starting from $tag"
+  sed -i '' "s#releases/latest/download#releases/download/$tag#" "$cask_file"
+fi
+brew install "$cask"
+first=$(version)
+echo "Installed $first"
+xattr -p com.apple.quarantine "$app"
+codesign --verify --deep --strict "$app"
+xcrun stapler validate "$app"
+spctl --assess --type execute -vv "$app"
+command -v river-pilot
+
+step "Open it for the first time"
+open_app 1-first
+cli thread new "Hello" --title "Kept thread" --cwd "$HOME" || true
+until_true 30 kept || fail "could not make a thread"
+
+if [ "$start" = previous ]; then
+  step "Update itself"
+  git -C "$(dirname "$cask_file")" checkout -q -- river-pilot.rb
+  kill -TERM "$(window)"
+  until_true 30 test -z "$(window)" || true
+  "$helper" heal
+  second=$(version)
+  echo "$first updated itself to $second"
+  [ "$first" != "$second" ] || fail "it did not update"
+  brew update --quiet
+  brew upgrade
+  [ "$(version)" = "$second" ] || fail "brew upgrade changed the app"
+  open_app 2-updated
+fi
+
+step "Uninstall while it is open"
+ls -la "$data"
+brew uninstall river-pilot
+shot 3-uninstalled
+sleep 75
+agents
+pgrep -fl 'River Pilot.app' && fail "still running"
+[ -z "$(agents)" ] || fail "a background job is left"
+[ ! -e "$app" ] || fail "the app is left"
+[ ! -e "$helper" ] || fail "the update program is left"
+for plist in ~/Library/LaunchAgents/ai.river.pilot.*; do
+  [ ! -e "$plist" ] || fail "$plist is left"
+done
+command -v river-pilot && fail "the command is left"
+ls -la "$data"
+
+step "Install again"
+brew install "$cask"
+open_app 4-again
+until_true 30 kept || fail "the thread from before is gone"
+echo "All steps passed"
