@@ -51,6 +51,9 @@ cask "river-pilot" do
         done
         fail "River Pilot's background job didn't stop."
       }
+      find_running
+      # Started by a relative path, so there is no telling which copy it is.
+      echo "$list" | grep -Eq '^ *[0-9]+ +([^/ ].*/)?river-pilot *$' && fail "Quit River Pilot, then run this again."
       echo "Stopping River Pilot"
       remove_job daemon
       if [ -e "$HOME/.local/state/river-pilot/daemon.pid" ]; then # Not run by launchd.
@@ -64,6 +67,7 @@ cask "river-pilot" do
       done
       [ -z "$pids" ] || fail "Quit River Pilot, then run this again."
       remove_job installer
+      remove_job daemon
       rm -f "$agents.daemon.plist" "$agents.installer.plist" "$helper"
     SH
   }

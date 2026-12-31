@@ -134,6 +134,15 @@ closed_here || fail "reinstalling left the old app open"
 open_app 5-reinstalled relative
 until_true 30 kept || fail "the thread from before is gone"
 
+step "Refuse to uninstall a copy it can't identify"
+pid=$(service)
+brew uninstall river-pilot && fail "uninstalled beside an app opened by a relative path"
+codesign --verify --deep --strict "$app"
+[ "$(service)" = "$pid" ] || fail "the refused uninstall stopped the background service"
+[ -e "$helper" ] || fail "the refused uninstall removed the update program"
+loaded ai.river.pilot.installer || fail "the refused uninstall removed the update job"
+pkill -f '^\./river-pilot'
+
 step "Uninstall with the background service in its own restart loop"
 launchctl bootout "gui/$(id -u)/ai.river.pilot.daemon"
 "$app/Contents/MacOS/river-pilot" daemon start
