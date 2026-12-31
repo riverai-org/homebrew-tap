@@ -18,6 +18,8 @@ brew install riverai-org/tap/river-pilot
 
 River Pilot updates itself, so `brew upgrade` leaves it alone. If you already have the app from a download, you don't need Homebrew for updates.
 
+`brew upgrade river-pilot`, `brew upgrade --greedy` and `brew reinstall river-pilot` do replace the app with the latest release and close it first, even if you use the main channel and have a newer build.
+
 To uninstall, run this in Terminal, not from a River Pilot thread. It stops River Pilot and its running agents:
 
 ```sh

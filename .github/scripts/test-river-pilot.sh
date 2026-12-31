@@ -6,6 +6,7 @@ set -euo pipefail
 
 start=$1
 app="/Applications/River Pilot.app"
+renamed="/Applications/River Pilot Test.app"
 helper="$HOME/.local/bin/river-pilot-installer-ai.river.pilot"
 data="$HOME/.local/share/river-pilot"
 cask=riverai-org/tap/river-pilot
@@ -24,17 +25,37 @@ until_true() { # seconds, command...
   local end=$((SECONDS + $1)); shift
   until "$@"; do [ "$SECONDS" -lt "$end" ] || return 1; sleep 2; done
 }
+closed() { [ -z "$(window)" ]; }
+service() { launchctl list | awk '$3 == "ai.river.pilot.daemon" {print $1}'; }
 loaded() { launchctl list | grep -qF "$1"; }
 cli() { "$app/Contents/MacOS/river-pilot" daemon cli "$@"; }
 kept() { cli thread list | tee /dev/stderr | grep -qF "Kept thread"; }
+
+answer() { # macOS asks once whether to open an app from the internet.
+  osascript -e 'tell application "System Events" to tell process "CoreServicesUIAgent" to click button "Open" of window 1' || echo "no question to answer"
+}
+closed_here() { ! pgrep -qf "^$app/Contents/MacOS/river-pilot( /|\$)"; }
+uninstall() {
+  brew uninstall river-pilot
+  sleep 75 # Longer than an open window waits before it schedules the update job.
+  agents
+  pgrep -fl "$app/" && fail "still running"
+  [ -z "$(launchctl list | awk '$3 ~ /^ai\.river\.pilot\./')" ] || fail "a background job is left"
+  [ ! -e "$app" ] || fail "the app is left"
+  [ ! -e "$helper" ] || fail "the update program is left"
+  for plist in ~/Library/LaunchAgents/ai.river.pilot.*; do
+    [ ! -e "$plist" ] || fail "$plist is left"
+  done
+  command -v river-pilot && fail "the command is left"
+  true
+}
 
 open_app() { # name of the screenshot, command that opens it
   local name=$1; shift
   "$@" &
   sleep 10
   shot "$name-asked"
-  # macOS asks once whether to open an app from the internet.
-  osascript -e 'tell application "System Events" to tell process "CoreServicesUIAgent" to click button "Open" of window 1' || echo "no question to answer"
+  answer
   until_true 90 loaded ai.river.pilot.daemon || { agents; fail "the background service did not start"; }
   until_true 120 loaded ai.river.pilot.installer || { agents; fail "the update job was not scheduled"; }
   sleep 5
@@ -70,31 +91,34 @@ if [ "$start" = previous ]; then
   step "Update itself"
   git -C "$(dirname "$cask_file")" checkout -q -- river-pilot.rb
   kill -TERM "$(window)"
-  until_true 30 test -z "$(window)" || true
-  "$helper" heal
-  second=$(version)
+  until_true 30 closed || fail "the window did not close"
+  for _ in $(seq 20); do
+    "$helper" heal || true # Says so and stops while another update check runs.
+    second=$(version)
+    [ "$first" = "$second" ] || break
+    sleep 5
+  done
   echo "$first updated itself to $second"
   [ "$first" != "$second" ] || fail "it did not update"
-  brew update --quiet
+  open_app 2-updated open "$app"
+  pid=$(service)
   brew upgrade --cask
   [ "$(version)" = "$second" ] || fail "brew upgrade changed the app"
-  open_app 2-updated open "$app"
+  [ "$(service)" = "$pid" ] || fail "brew upgrade restarted the background service"
 fi
 
-step "Uninstall while it is open"
-ls -la "$data"
-(sleep 6; shot 3-uninstalling) &
-brew uninstall river-pilot
-sleep 75
-agents
-pgrep -fl 'River Pilot.app' && fail "still running"
-[ -z "$(agents)" ] || fail "a background job is left"
-[ ! -e "$app" ] || fail "the app is left"
-[ ! -e "$helper" ] || fail "the update program is left"
-for plist in ~/Library/LaunchAgents/ai.river.pilot.*; do
-  [ ! -e "$plist" ] || fail "$plist is left"
-done
-command -v river-pilot && fail "the command is left"
+step "Uninstall while it is open, beside a renamed copy"
+cp -R "$app" "$renamed"
+open "$renamed" &
+sleep 10
+answer
+until_true 60 pgrep -qf "$renamed" || fail "the renamed copy did not open"
+# An open window schedules the update job again now and then. Do it all the time.
+while ! closed_here; do "$app/Contents/MacOS/river-pilot-installer" follow on || true; done 2>/dev/null &
+(sleep 3; shot 3-uninstalling) &
+uninstall
+pgrep -fl "$renamed" || fail "uninstalling stopped a renamed copy"
+pkill -f "$renamed" || true
 ls -la "$data"
 
 step "Install again"
@@ -104,7 +128,7 @@ until_true 30 kept || fail "the thread from before is gone"
 
 step "Leave an app installed by hand alone"
 cp -R "$app" "$RUNNER_TEMP/River Pilot.app"
-brew uninstall river-pilot
+uninstall
 mv "$RUNNER_TEMP/River Pilot.app" "$app"
 brew install "$cask" && fail "Homebrew took over an app it did not install"
 codesign --verify --deep --strict "$app"

@@ -16,19 +16,41 @@ cask "river-pilot" do
   command_wrapper "river-pilot", content: <<~SH
     #!/bin/sh
     set -eu
-    app="#{appdir}/River Pilot.app/Contents/MacOS/river-pilot"
+    app=#{"#{appdir}/River Pilot.app/Contents/MacOS/river-pilot".shellescape}
     case "${1:-}" in daemon | move) exec "$app" "$@" ;; esac
     project=$(cd "${1:-.}" && pwd)
     RIVER_PILOT_CLI=1 nohup "$app" "$project" >/dev/null 2>&1 &
   SH
 
-  # The installer agent puts a missing app back every hour, and an open window
-  # can schedule it again until it quits, so the program it runs goes too.
-  uninstall launchctl: [
-              "ai.river.pilot.daemon",
-              "ai.river.pilot.installer",
-            ],
-            quit:      "ai.river.pilot",
-            signal:    [["TERM", "ai.river.pilot"]],
-            trash:     "~/.local/bin/river-pilot-installer-ai.river.pilot"
+  # An hourly job puts a missing app back, and an open window schedules that job
+  # again every minute. So everything this copy runs stops before the job goes.
+  # A renamed copy has the same bundle ID, so processes are matched by path.
+  uninstall script: {
+    executable: "/bin/sh",
+    args:       ["-c", <<~SH, "sh", "#{appdir}/River Pilot.app"],
+      app=$1
+      helper=$HOME/.local/bin/river-pilot-installer-ai.river.pilot
+      agents=$HOME/Library/LaunchAgents/ai.river.pilot
+      domain=gui/$(id -u)
+      running() {
+        for pid in $(pgrep river-pilot); do
+          case "$(ps -ww -o comm= -p "$pid")" in "$app"/* | "$helper") echo "$pid" ;; esac
+        done
+      }
+      stopped_within() {
+        for _ in $(seq "$1"); do
+          [ -n "$(running)" ] || return 0
+          sleep 1
+        done
+        return 1
+      }
+      echo "Stopping River Pilot"
+      launchctl bootout "$domain/ai.river.pilot.daemon" 2>/dev/null
+      kill $(running) 2>/dev/null
+      stopped_within 15 || kill -9 $(running) 2>/dev/null
+      stopped_within 5 || { echo "River Pilot is still running. Quit it and try again." >&2; exit 1; }
+      launchctl bootout "$domain/ai.river.pilot.installer" 2>/dev/null
+      rm -f "$agents.daemon.plist" "$agents.installer.plist" "$helper"
+    SH
+  }
 end

@@ -48,6 +48,8 @@ jobs:
 
       - name: Homebrew's own checks
         if: ${{ !cancelled() }}
+        env:
+          HOMEBREW_GITHUB_API_TOKEN: ${{ github.token }}
         run: |
           brew style riverai-org/tap
           brew audit --cask --strict --online riverai-org/tap/river-pilot
